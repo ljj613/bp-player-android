@@ -22,6 +22,7 @@ class NavBubbleStrip extends LinearLayout {
     private NavBubbleOptics optics;
     private WallpaperView wallpaper;
     private boolean opticsFailed;
+    private boolean fitSelectionToEnds;
     private final NavBubbleStrip.Ink drawInk=this::drawUnwarpedChildren;
     private View previousSelection;
     private float trail, slideDirection, dragOffset, shaderHeight=-1;
@@ -50,6 +51,7 @@ class NavBubbleStrip extends LinearLayout {
         setClipChildren(false);setClipToPadding(false);
     }
     void bind(Selection value){selection=value;invalidate();}
+    void setFitSelectionToEnds(boolean fit){fitSelectionToEnds=fit;invalidate();}
     void selectionChanged(){
         View next=selection==null?null:selection.selected(), old=previousSelection;
         previousSelection=next;
@@ -187,6 +189,12 @@ class NavBubbleStrip extends LinearLayout {
         float top=railBounds.top+inset,bottom=railBounds.bottom-inset;
         float left=Math.max(railBounds.left+inset,active.getX()+edge);
         float right=Math.min(railBounds.right-inset,active.getX()+active.getWidth()-edge);
+        // End segments follow the rail's inner arc instead of leaving a second crescent.
+        // Use physical bounds so the same geometry also works in RTL layouts.
+        if(fitSelectionToEnds){
+            if(active.getLeft()<=getPaddingLeft())left=railBounds.left+inset;
+            if(active.getRight()>=getWidth()-getPaddingRight())right=railBounds.right-inset;
+        }
         resting.reset();railMask.reset();
         float rr=Math.max(0,radius-inset);
         if(right>left&&bottom>top){

@@ -1,15 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="com.YellowGoose.BaiPiao"
-    android:versionCode="357"
-    android:versionName="2.71.13-uadevice">
+    package="com.Ducheshi.BaiPiao"
+    android:versionCode="367"
+    android:versionName="2.71.13-Du">
 
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"/>
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="29"/>
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29"/>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
 
     <queries>
@@ -30,6 +34,7 @@
         android:theme="@style/Theme.EmbyPocket"
         android:usesCleartextTraffic="true"
         android:allowBackup="true"
+        android:requestLegacyExternalStorage="true"
         android:largeHeap="true"
         android:extractNativeLibs="true"
         android:supportsRtl="true">
@@ -79,14 +84,21 @@
         <activity android:name="com.yamada.embypocket.ServerIconsActivity"
             android:exported="false" android:windowSoftInputMode="adjustResize"/>
 
+        <activity android:name="com.yamada.embypocket.DownloadsActivity"
+            android:exported="false"/>
+
         <service
             android:name="com.yamada.embypocket.ProxyService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback"/>
+        <service
+            android:name="com.yamada.embypocket.PlaybackDownloadService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync"/>
 
         <provider
             android:name="com.yamada.embypocket.MiniFileProvider"
-            android:authorities="com.YellowGoose.BaiPiao.fileprovider"
+            android:authorities="com.Ducheshi.BaiPiao.fileprovider"
             android:exported="false"
             android:grantUriPermissions="true">
         </provider>

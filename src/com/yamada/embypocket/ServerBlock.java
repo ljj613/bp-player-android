@@ -1,38 +1,22 @@
 package com.yamada.embypocket;
 
-import java.nio.charset.Charset;
-import java.security.MessageDigest;
-
 /**
- * Servers this build refuses to import.
+ * Compatibility shim for the former server blocklist.
  *
- * The host names are stored only as SHA-256 digests: the APK carries no readable list, and the
- * check compares a digest of whatever the user typed against these constants. There is no UI for
- * this and nothing in the settings exposes it.
+ * Server addresses are no longer rejected.  The class and methods remain so older call sites can
+ * keep using the same validation flow without special cases.
  */
 final class ServerBlock {
-
-    /** Lower-case, scheme/port/path stripped host -> SHA-256 hex. */
-    private static final String[] BLOCKED = {
-            "cec88d199d371895b780d62ea5d343e6af5f2b8e66b3cf3716d8960741a82057"
-    };
-
-    private static final String MESSAGE = "此服务器不适配BP PLAYER，请更换其他播放器使用。";
 
     private ServerBlock() {
     }
 
     static String message() {
-        return MESSAGE;
+        return "";
     }
 
-    /** True when this address (full url or bare host) belongs to a blocked server. */
+    /** Server blocking has been disabled; every address is allowed. */
     static boolean blocked(String address) {
-        String host = hostOf(address);
-        if (host.isEmpty()) return false;
-        String digest = sha256(host);
-        if (digest == null) return false;
-        for (String entry : BLOCKED) if (entry.equals(digest)) return true;
         return false;
     }
 
@@ -40,7 +24,7 @@ final class ServerBlock {
         return server != null && blocked(server.url);
     }
 
-    /** "https://user@emby.example.com:8096/web" -> "emby.example.com". */
+    /** Normalizes an address to its host for callers that used the old blocklist helper. */
     static String hostOf(String address) {
         if (address == null) return "";
         String value = address.trim().toLowerCase(java.util.Locale.US);
@@ -56,19 +40,4 @@ final class ServerBlock {
         return value;
     }
 
-    private static String sha256(String text) {
-        try {
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            byte[] bytes = digest.digest(text.getBytes(Charset.forName("UTF-8")));
-            StringBuilder out = new StringBuilder(bytes.length * 2);
-            for (byte b : bytes) {
-                int v = b & 0xff;
-                if (v < 16) out.append('0');
-                out.append(Integer.toHexString(v));
-            }
-            return out.toString();
-        } catch (Throwable t) {
-            return null;
-        }
-    }
 }

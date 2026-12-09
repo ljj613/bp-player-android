@@ -141,6 +141,9 @@ public class DetailActivity extends Activity {
     private LinearLayout episodeHolder;
     private HorizontalScrollView episodeScroller;
     private int firstEpisodeCard;
+    private AlertDialog downloadPicker;
+    private Thread downloadEpisodeLoader;
+    private int downloadPickerToken;
 
     private final List<Future<?>> resourceWork=new ArrayList<>();
     private final Map<String,List<DetailResourceLookup.Entry>> resourceGroups=new LinkedHashMap<>();
@@ -250,6 +253,7 @@ public class DetailActivity extends Activity {
         },"detail-load").start();
     }
     private void render(JSONObject j,JSONObject seasons) {
+        closeDownloadPicker();
         ++episodeToken;
         cancelResourceWork();
         if(resourceDialog!=null)resourceDialog.dismiss();
@@ -463,8 +467,21 @@ public class DetailActivity extends Activity {
         playButton=play;play.setMinimumHeight(dp(48));play.setFocusable(true);
         play.setOnClickListener(v->startDetailPlayback(name,false));
         head.addView(play,new LinearLayout.LayoutParams(0,-2,1f));
+        TextView download=text("下载",14,true,"detail.body");
+        download.setGravity(Gravity.CENTER);download.setPadding(dp(18),dp(10),dp(18),dp(10));
+        download.setMinimumHeight(dp(48));download.setBackground(detailRipple(Ui.CARD,Ui.TEXT,99));
+        boolean episodic="Series".equals(itemType)||"Season".equals(itemType)||"Episode".equals(itemType);
+        download.setContentDescription(episodic?"单击下载本集，长按选择下载集数":"下载完整影片");
+        download.setOnClickListener(v->startPlaybackDownload(name));
+        if(episodic)download.setOnLongClickListener(v->{startEpisodeDownloads();return true;});
+        LinearLayout.LayoutParams downloadLp=new LinearLayout.LayoutParams(-2,-2);downloadLp.leftMargin=dp(10);
+        head.addView(download,downloadLp);
 
         content.addView(head,marginTop(16));
+        if(episodic){
+            TextView hint=text("单击下载本集 · 长按选择集数",11,false,"detail.caption");
+            hint.setTextColor(Ui.TEXT_DIM);content.addView(hint,marginTop(6));
+        }
 
         LinearLayout actions=row();
         LinearLayout fav=detailShortcut("收藏",new DetailIcons(DetailIcons.HEART,Ui.TEXT),this::toggleFav);
@@ -985,6 +1002,102 @@ public class DetailActivity extends Activity {
         Server route=DetailResourceLookup.playbackAccount(target);
         stopHeroTrailer();   // never let the preview keep playing over the episode
         Playback.start(this,route,targetId,mediaName,resume,sourceId,audioIndex);
+    }
+    private void startPlaybackDownload(String name){
+        JSONObject media=playableItem();
+        if(media==null||awaitingChosenResource()){toast("请先选择要播放的一集和片源");return;}
+        DetailResourceLookup.Entry choice=selectedResource;
+        Server target=choice==null?server:choice.server;
+        String targetId=choice==null?mediaId(media):choice.itemId;
+        String sourceId=choice==null?preselectSourceId():choice.sourceId;
+        String mediaName=DetailData.name(media,name);
+        if(target==null||targetId.isEmpty())return;
+        JSONObject downloadItem=choice==null?media:choice.item;
+        JSONObject downloadSeries=choice==null||target.id.equals(server.id)?("Series".equals(itemType)?item:resourceSeries):null;
+        JSONObject downloadDisplay=DownloadLibrary.describe(target,downloadItem,downloadSeries);
+        android.app.AlertDialog confirm=new android.app.AlertDialog.Builder(this,Ui.alertTheme(this))
+                .setTitle("下载完整"+("Episode".equals(media.optString("Type"))?"本集":"影片"))
+                .setMessage("通过播放流下载“"+mediaName+"”。任务会在后台读取完整内容，可在下载管理或通知中暂停。")
+                .setNeutralButton("下载管理",(d,w)->startActivity(new Intent(this,DownloadsActivity.class)))
+                .setNegativeButton("取消",null).setPositiveButton("下载",(d,w)->{
+                    stopHeroTrailer();
+                    if(PlaybackDownloadService.enqueue(this,target,targetId,sourceId,mediaName,downloadDisplay)){
+                        toast("已加入下载队列");startActivity(new Intent(this,DownloadsActivity.class));
+                    }else toast("无法启动下载，请检查后台运行权限");
+                }).show();GlassButton.styleDialog(confirm);
+    }
+    private void closeDownloadPicker(){
+        ++downloadPickerToken;
+        if(downloadEpisodeLoader!=null){downloadEpisodeLoader.interrupt();downloadEpisodeLoader=null;}
+        if(downloadPicker!=null){downloadPicker.dismiss();downloadPicker=null;}
+    }
+    private void startEpisodeDownloads(){
+        if(item==null||awaitingChosenResource()){toast("请先确认剧集和片源");return;}
+        DetailResourceLookup.Entry choice=selectedResource;
+        JSONObject media=playableItem();
+        Server target=Server.fromJson((choice==null?server:choice.server).toJson());
+        JSONObject seed=choice!=null?choice.item:"Series".equals(itemType)?item:media==null?item:media;
+        JSONObject series=choice==null||target.id.equals(server.id)?("Series".equals(itemType)?item:resourceSeries):null;
+        String selectedId=choice!=null?choice.itemId:mediaId(media);
+        String sourceId=choice!=null?choice.sourceId:preselectSourceId();
+        closeDownloadPicker();final int token=downloadPickerToken,page=loadToken;
+        AlertDialog loading=new AlertDialog.Builder(this,Ui.alertTheme(this)).setTitle("选择下载集数")
+                .setMessage("正在获取全部季的集数…").setNegativeButton("取消",(d,w)->closeDownloadPicker()).create();
+        loading.setOnCancelListener(d->closeDownloadPicker());downloadPicker=loading;loading.show();GlassButton.styleDialog(loading);
+        downloadEpisodeLoader=new Thread(()->{
+            try{
+                DownloadEpisodes catalog=DownloadEpisodes.load(target,seed,series,selectedId,sourceId);
+                ui.post(()->{
+                    if(!active(page)||token!=downloadPickerToken)return;
+                    downloadEpisodeLoader=null;loading.dismiss();showDownloadPicker(catalog);
+                });
+            }catch(Exception error){ui.post(()->{
+                if(!active(page)||token!=downloadPickerToken)return;
+                closeDownloadPicker();toast(error.getMessage()==null?"剧集加载失败，请重试":error.getMessage());
+            });}
+        },"download-episode-list");downloadEpisodeLoader.start();
+    }
+    private void showDownloadPicker(DownloadEpisodes catalog){
+        boolean[] checked=catalog.initialSelection();
+        LinearLayout title=column();title.setPadding(dp(24),dp(20),dp(24),dp(10));
+        title.addView(text("选择下载集数",20,true,"detail.title"));
+        TextView context=text(catalog.title()+" · "+ServerLabels.displayName(catalog.server)+"\n全部季，共 "+checked.length+" 集",12,false,"detail.caption");
+        title.addView(context,marginTop(6));
+        AlertDialog picker=new AlertDialog.Builder(this,Ui.alertTheme(this)).setCustomTitle(title)
+                .setMultiChoiceItems(catalog.labels(),checked,(dialog,which,on)->{checked[which]=on;updateDownloadSelection((AlertDialog)dialog,checked);})
+                .setNeutralButton("全选",null).setNegativeButton("取消",null).setPositiveButton("下载",null).create();
+        downloadPicker=picker;picker.show();GlassButton.styleDialog(picker);updateDownloadSelection(picker,checked);
+        picker.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->{
+            boolean all=selectedDownloadCount(checked)<checked.length;
+            for(int i=0;i<checked.length;i++){checked[i]=all;picker.getListView().setItemChecked(i,all);}
+            updateDownloadSelection(picker,checked);
+        });
+        picker.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            List<PlaybackDownloads.Request> requests=catalog.requests(checked);if(requests.isEmpty())return;
+            picker.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+            picker.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(false);
+            picker.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(false);picker.setCancelable(false);
+            picker.getListView().setEnabled(false);
+            new Thread(()->{
+                boolean added=PlaybackDownloadService.enqueueBatch(getApplicationContext(),catalog.server,requests);
+                ui.post(()->{
+                    if(downloadPicker!=picker||dead||isFinishing()||isDestroyed())return;
+                    if(added){closeDownloadPicker();stopHeroTrailer();toast("已将 "+requests.size()+" 集加入下载队列");startActivity(new Intent(this,DownloadsActivity.class));}
+                    else{
+                        picker.setCancelable(true);picker.getListView().setEnabled(true);picker.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(true);
+                        updateDownloadSelection(picker,checked);toast("无法启动下载，请检查后台运行权限");
+                    }
+                });
+            },"download-selection-submit").start();
+        });
+    }
+    private static int selectedDownloadCount(boolean[] checked){int count=0;for(boolean on:checked)if(on)count++;return count;}
+    private void updateDownloadSelection(AlertDialog picker,boolean[] checked){
+        int count=selectedDownloadCount(checked);
+        picker.getButton(AlertDialog.BUTTON_POSITIVE).setText("下载（"+count+" 集）");
+        picker.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(count>0);
+        picker.getButton(AlertDialog.BUTTON_NEUTRAL).setText(count==checked.length?"取消全选":"全选");
+        picker.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(true);
     }
     private void buildOverview(LinearLayout content,JSONObject j) {
         String overview=j==null?"":j.optString("Overview","").trim();if(overview.isEmpty())return;
@@ -2047,6 +2160,7 @@ public class DetailActivity extends Activity {
     }
     @Override protected void onDestroy(){
         dead=true;++loadToken;++episodeToken;
+        closeDownloadPicker();
         cancelResourceWork();
         if(resourceDialog!=null)resourceDialog.dismiss();
         closeSeasonPage();

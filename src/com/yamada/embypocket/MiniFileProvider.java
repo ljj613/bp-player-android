@@ -18,7 +18,7 @@ import java.io.*;
  */
 public class MiniFileProvider extends ContentProvider {
 
-    public static final String AUTHORITY = "com.YellowGoose.BaiPiao.fileprovider";
+    public static final String AUTHORITY = "com.Ducheshi.BaiPiao.fileprovider";
 
     /** Roots that may be shared. Populated by the app before use. */
     private static final java.util.List<File> ROOTS = new java.util.concurrent.CopyOnWriteArrayList<>();

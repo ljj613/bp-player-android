@@ -151,6 +151,21 @@ final class ImgLoader {
         load(url, headers, maxW, into, null);
     }
 
+    /** Download artwork is retained with the library even when the server account is removed. */
+    static void loadLocal(File file,int maxW,ImageView into) {
+        String key="local:"+file.getAbsolutePath()+"#"+maxW;
+        into.setTag(TAG_KEY,key);
+        Bitmap hit=CACHE.get(key);
+        if(hit!=null){into.setImageBitmap(hit);return;}
+        POOL.execute(()->{
+            Bitmap bitmap=null;
+            try{bitmap=decode(readFile(file),maxW);}catch(Exception ignored){}
+            final Bitmap result=bitmap;
+            if(result!=null)CACHE.put(key,result);
+            MAIN.post(()->{if(key.equals(into.getTag(TAG_KEY))&&result!=null)into.setImageBitmap(result);});
+        });
+    }
+
     /** Decode downsampled: a 4K backdrop decoded full-size will blow the heap long before the cache limit matters. */
     private static Bitmap decode(byte[] data, int maxW) {
         if (data == null || data.length == 0) return null;

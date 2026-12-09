@@ -26,8 +26,8 @@ D8_JAR="${D8_JAR:-}"           # 留空则尝试用 $BT/d8
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 OUT="${OUT:-$ROOT/out}"
 
-VCODE="${VCODE:-344}"
-VNAME="${VNAME:-2.71.0-opensource}"
+VCODE="${VCODE:-367}"
+VNAME="${VNAME:-2.71.13-Du}"
 
 KS="${KS:-$ROOT/keystore/my.jks}"
 case "$KS" in /*) ;; *) KS="$PWD/$KS" ;; esac   # 后面会 cd 到 out/，先转绝对路径

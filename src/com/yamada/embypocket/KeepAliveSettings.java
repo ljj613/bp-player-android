@@ -93,8 +93,47 @@ public final class KeepAliveSettings {
         enableCard.addView(enableHint);
         form.addView(enableCard, full());
 
-        // ---- cycle segmented
-        section(form, ui, "运行周期");
+        // ---- cycle or calendar-month rule
+        section(form, ui, "运行规则");
+        final boolean[] monthlyMode = {saved.monthlyMode};
+        LinearLayout ruleModes = new LinearLayout(ui);
+        ruleModes.setPadding(Ui.dp(ui, 4), Ui.dp(ui, 4), Ui.dp(ui, 4), Ui.dp(ui, 4));
+        ruleModes.setBackground(Ui.round(Ui.alpha(Ui.TEXT, .05f), Ui.dp(ui, 15)));
+        TextView intervalMode = text(ui, "按距上次观看", 13, Ui.TEXT_DIM, false);
+        TextView calendarMode = text(ui, "自然月累计", 13, Ui.TEXT_DIM, false);
+        TextView[] ruleModeViews = {intervalMode, calendarMode};
+        final Runnable[] paintMonthlyLayoutRef = new Runnable[1];
+        Runnable paintRuleModes = () -> {
+            for (int i = 0; i < ruleModeViews.length; i++) {
+                boolean selected = monthlyMode[0] == (i == 1);
+                ruleModeViews[i].setTextColor(selected ? Ui.ACCENT : Ui.TEXT_DIM);
+                ruleModeViews[i].setTypeface(null, selected ? Typeface.BOLD : Typeface.NORMAL);
+                ruleModeViews[i].setBackground(Ui.round(selected ? Ui.alpha(Ui.ACCENT, .16f) : Color.TRANSPARENT,
+                        Ui.dp(ui, 12)));
+            }
+        };
+        for (int i = 0; i < ruleModeViews.length; i++) {
+            final boolean chooseMonthly = i == 1;
+            TextView option = ruleModeViews[i];
+            option.setGravity(Gravity.CENTER);
+            option.setMinHeight(Ui.dp(ui, 40));
+            option.setOnClickListener(v -> {
+                monthlyMode[0] = chooseMonthly;
+                paintRuleModes.run();
+                if (paintMonthlyLayoutRef[0] != null) paintMonthlyLayoutRef[0].run();
+            });
+            ruleModes.addView(option, new LinearLayout.LayoutParams(0, Ui.dp(ui, 40), 1));
+        }
+        form.addView(ruleModes, full());
+        final int[] monthlyGoalSeed = {saved.monthlyGoalMinutes > 0 ? saved.monthlyGoalMinutes : 360};
+        LinearLayout monthlyGoalBox = vertical(ui);
+        TextView monthlyGoalLabel = text(ui, "本月累计目标（分钟）", 12, Ui.TEXT_DIM, false);
+        monthlyGoalBox.addView(monthlyGoalLabel);
+        EditText monthlyGoal = numberField(ui, String.valueOf(monthlyGoalSeed[0]), "分钟");
+        monthlyGoal.setContentDescription("本月累计播放目标，分钟");
+        monthlyGoalBox.addView(monthlyGoal, full());
+        form.addView(monthlyGoalBox, full());
+
         final int days = saved.days > 0 ? saved.days : 23;
         // An explicitly chosen custom cycle stays selected, even when its number is 23 or 30.
         final int[] preset = {saved.customCycle ? 2 : days == 23 ? 0 : days == 30 ? 1 : 2};
@@ -162,6 +201,21 @@ public final class KeepAliveSettings {
                 11, Ui.TEXT_MUTE, false);
         explain.setPadding(Ui.dp(ui, 2), Ui.dp(ui, 8), 0, 0);
         form.addView(explain);
+        paintMonthlyLayoutRef[0] = () -> {
+            boolean monthly = monthlyMode[0];
+            if (monthly) {
+                segments.setVisibility(View.GONE);custom.setVisibility(View.GONE);
+                customHint.setVisibility(View.GONE);monthlyGoalBox.setVisibility(View.VISIBLE);
+                leadBox.setVisibility(View.GONE);durationLabel.setText("单次播放（分钟）");
+                explain.setText("按手机本地自然月累计；每段播放回传成功后计入，前台观影也计入。未达目标时每小时继续补足。最大单次播放 120 分钟。");
+            } else {
+                segments.setVisibility(View.VISIBLE);monthlyGoalBox.setVisibility(View.GONE);
+                leadBox.setVisibility(View.VISIBLE);durationLabel.setText("最少播放（分钟）");
+                paint.run();
+                explain.setText("周期 23 天、提前 3 天：成功后第 20 天起开始尝试。播放时长按真实推进计，不足会重试。");
+            }
+        };
+        paintRuleModes.run();paintMonthlyLayoutRef[0].run();
 
         // ---- network
         LinearLayout network = card(ui);
@@ -177,30 +231,69 @@ public final class KeepAliveSettings {
         network.addView(netHint);
         form.addView(network, full());
 
-        // ---- item
-        section(form, ui, "保号使用的影片");
-        final Item[] picked = {new Item(clean(saved.itemId), clean(saved.itemName))};
+        // ---- item or full series
+        section(form, ui, "保号内容");
+        final boolean[] seriesMode = {saved.seriesMode};
+        final Item[] picked = {new Item(clean(saved.itemId), clean(saved.itemName), saved.seriesMode)};
+        final EditText itemId = numberlessField(ui);
+        itemId.setText(picked[0].id);
+        itemId.setHint("项目 ID");
+        itemId.setVisibility(View.GONE);
+        LinearLayout sourceModes = new LinearLayout(ui);
+        sourceModes.setPadding(Ui.dp(ui, 4), Ui.dp(ui, 4), Ui.dp(ui, 4), Ui.dp(ui, 4));
+        sourceModes.setBackground(Ui.round(Ui.alpha(Ui.TEXT, .05f), Ui.dp(ui, 15)));
+        TextView singleMode = text(ui, "影片 / 单集", 13, Ui.TEXT_DIM, false);
+        TextView seriesModeButton = text(ui, "整部剧", 13, Ui.TEXT_DIM, false);
+        TextView[] sourceModeViews = {singleMode, seriesModeButton};
+        final TextView[] itemTitleRef = new TextView[1];
+        final TextView[] itemMetaRef = new TextView[1];
+        Runnable paintSourceMode = () -> {
+            for (int i = 0; i < sourceModeViews.length; i++) {
+                boolean selected = seriesMode[0] == (i == 1);
+                sourceModeViews[i].setTextColor(selected ? Ui.ACCENT : Ui.TEXT_DIM);
+                sourceModeViews[i].setTypeface(null, selected ? Typeface.BOLD : Typeface.NORMAL);
+                sourceModeViews[i].setBackground(Ui.round(selected ? Ui.alpha(Ui.ACCENT, .16f) : Color.TRANSPARENT,
+                        Ui.dp(ui, 12)));
+            }
+        };
+        for (int i = 0; i < sourceModeViews.length; i++) {
+            final boolean chooseSeries = i == 1;
+            TextView option = sourceModeViews[i];
+            option.setGravity(Gravity.CENTER);
+            option.setMinHeight(Ui.dp(ui, 40));
+            option.setOnClickListener(v -> {
+                if (seriesMode[0] == chooseSeries) return;
+                seriesMode[0] = chooseSeries;
+                picked[0] = new Item("", "", chooseSeries);
+                itemId.setText("");
+                paintSourceMode.run();
+                paintItem(itemTitleRef[0], itemMetaRef[0], picked[0]);
+            });
+            sourceModes.addView(option, new LinearLayout.LayoutParams(0, Ui.dp(ui, 40), 1));
+        }
+        form.addView(sourceModes, full());
+        paintSourceMode.run();
         LinearLayout itemCard = card(ui);
         TextView itemTitle = text(ui, "", 15, Ui.TEXT, true);
+        itemTitleRef[0] = itemTitle;
         itemTitle.setMaxLines(2);
         itemTitle.setEllipsize(TextUtils.TruncateAt.END);
         itemCard.addView(itemTitle);
         TextView itemMeta = text(ui, "", 11, Ui.TEXT_MUTE, false);
+        itemMetaRef[0] = itemMeta;
         itemMeta.setPadding(0, Ui.dp(ui, 4), 0, 0);
         itemMeta.setMaxLines(1);
         itemMeta.setEllipsize(TextUtils.TruncateAt.MIDDLE);
         itemCard.addView(itemMeta);
         LinearLayout itemTools = new LinearLayout(ui);
         itemTools.setPadding(0, Ui.dp(ui, 10), 0, 0);
-        final EditText itemId = numberlessField(ui);
-        itemId.setText(picked[0].id);
-        itemId.setHint("项目 ID");
-        itemId.setVisibility(View.GONE);
-        TextView pick = pill(ui, "从媒体库选择", false);
+        TextView pick = pill(ui, "选择影片或整部剧", false);
         pick.setOnClickListener(v -> showPicker(ui, server, item -> {
             picked[0] = item;
+            seriesMode[0] = item.series;
             itemId.setText(item.id);
             itemId.setError(null);
+            paintSourceMode.run();
             paintItem(itemTitle, itemMeta, picked[0]);
         }));
         itemTools.addView(pick, new LinearLayout.LayoutParams(0, Ui.dp(ui, 40), 1));
@@ -225,7 +318,7 @@ public final class KeepAliveSettings {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
                 String value = clean(s);
-                if (!value.equals(picked[0].id)) picked[0] = new Item(value, "");
+                if (!value.equals(picked[0].id)) picked[0] = new Item(value, "", seriesMode[0]);
                 paintItem(itemTitle, itemMeta, picked[0]);
             }
             @Override public void afterTextChanged(android.text.Editable s) {}
@@ -254,10 +347,20 @@ public final class KeepAliveSettings {
         barLp.topMargin = Ui.dp(ui, 2);
         barLp.bottomMargin = Ui.dp(ui, 6);
         statusCard.addView(bar, barLp);
-        statusCard.addView(statusRow(ui, "周期", saved.days + " 天 · 提前 " + Math.min(saved.leadDays, saved.days - 1) + " 天", Ui.TEXT_DIM));
+        final LinearLayout cycleStatusRow = statusRow(ui, "周期", saved.days + " 天 · 提前 " + Math.min(saved.leadDays, saved.days - 1) + " 天", Ui.TEXT_DIM);
+        statusCard.addView(cycleStatusRow);
+        LinearLayout monthlyStatusRow = new LinearLayout(ui);
+        monthlyStatusRow.setGravity(Gravity.CENTER_VERTICAL);
+        monthlyStatusRow.setPadding(0, Ui.dp(ui, 5), 0, Ui.dp(ui, 5));
+        monthlyStatusRow.addView(text(ui, "本月累计", 12, Ui.TEXT_MUTE, false), new LinearLayout.LayoutParams(-2, -2));
+        final TextView monthlyStatusValue = text(ui, "", 12, Ui.TEXT_DIM, false);
+        monthlyStatusValue.setGravity(Gravity.END);
+        monthlyStatusRow.addView(monthlyStatusValue, new LinearLayout.LayoutParams(0, -2, 1));
+        statusCard.addView(monthlyStatusRow);
         final LinearLayout lastRow = statusRow(ui, "上次成功", date(ui, saved.lastSuccess), Ui.TEXT_DIM);
         statusCard.addView(lastRow);
-        statusCard.addView(statusRow(ui, "下次计划", saved.enabled ? date(ui, saved.nextDue) : "未启用", Ui.TEXT_DIM));
+        final LinearLayout nextRow = statusRow(ui, "下次计划", saved.enabled ? date(ui, saved.nextDue) : "未启用", Ui.TEXT_DIM);
+        statusCard.addView(nextRow);
         final TextView diag = text(ui, "", 11, Ui.TEXT_MUTE, false);
         diag.setVisibility(View.GONE);
         diag.setPadding(0, Ui.dp(ui, 6), 0, 0);
@@ -280,7 +383,7 @@ public final class KeepAliveSettings {
             diag.setVisibility(View.VISIBLE);
             diag.setText("正在向服务器查询…");
             new Thread(() -> {
-                String result = KeepAliveProbe.inspect(server, clean(itemId.getText()));
+                String result = KeepAliveProbe.inspect(server, clean(itemId.getText()), seriesMode[0]);
                 diag.post(() -> diag.setText(result));
             }, "keep-alive-probe").start();
         });
@@ -293,7 +396,9 @@ public final class KeepAliveSettings {
             @Override public void run() {
                 if (!sheet.isShowing()) return;
                 String live = KeepAliveJobs.liveStatus(server);
-                long[] p = KeepAliveJobs.progress(ui, server);
+                KeepAliveJobs.Config currentConfig = KeepAliveJobs.config(ui, server);
+                long[] p = currentConfig.monthlyMode
+                        ? KeepAliveJobs.monthlyProgress(ui, server) : KeepAliveJobs.progress(ui, server);
                 if (!live.isEmpty()) {
                     statusValue.setText(live);
                     statusValue.setTextColor(Ui.TEXT);
@@ -301,6 +406,13 @@ public final class KeepAliveSettings {
                     statusValue.setText(clean(KeepAliveJobs.config(ui, server).status));
                     statusValue.setTextColor(Ui.TEXT);
                 }
+                cycleStatusRow.setVisibility(currentConfig.monthlyMode ? View.GONE : View.VISIBLE);
+                monthlyStatusRow.setVisibility(currentConfig.monthlyMode ? View.VISIBLE : View.GONE);
+                if (currentConfig.monthlyMode)
+                    monthlyStatusValue.setText((p[0] / 60_000L) + " / " + (p[1] / 60_000L) + " 分钟");
+                ((TextView) lastRow.getChildAt(1)).setText(date(ui, currentConfig.lastSuccess));
+                ((TextView) nextRow.getChildAt(1)).setText(currentConfig.enabled
+                        ? date(ui, currentConfig.nextDue) : "未启用");
                 bar.setVisibility(p[2] > 0 ? View.VISIBLE : View.GONE);
                 if (p[1] > 0) bar.setProgress((int) Math.min(1000, p[0] * 1000 / p[1]));
                 interrupt.setVisibility(KeepAliveJobs.running(server) ? View.VISIBLE : View.GONE);
@@ -309,7 +421,9 @@ public final class KeepAliveSettings {
         };
         ticker.post(refresh);
         sheet.setOnDismissListener(d -> ticker.removeCallbacksAndMessages(null));
-        TextView note = text(ui, "前台正常观影时后台仍会静音拉流，不占用声音。系统可能延后执行；"
+        TextView note = text(ui, "自然月目标按手机本地月份累计，只统计本 App 内已获服务器确认的实际播放；其他客户端的观看时长不会自动同步。"
+                + "整部剧会按季、集顺序续播，播到最后一集后从第一集循环；每次到期播放设定时长后暂停，下一周期接着播。"
+                + "月度模式遇到前台播放时会暂缓后台任务。系统可能延后执行；"
                 + "播放成功只代表回传被接受，续期以服务器为准，可能更新该条目的观看记录。",
                 11, Ui.TEXT_MUTE, false);
         note.setPadding(Ui.dp(ui, 2), Ui.dp(ui, 10), 0, Ui.dp(ui, 2));
@@ -327,11 +441,11 @@ public final class KeepAliveSettings {
             if (clean(itemId.getText()).isEmpty() && clean(picked[0].id).isEmpty()) {
                 itemId.setVisibility(View.VISIBLE);
                 itemId.requestFocus();
-                itemId.setError("先选择要播放的影片");
+                itemId.setError(seriesMode[0] ? "先选择要播放的剧集" : "先选择要播放的影片");
                 return;
             }
             confirmRun(ui, sheet, () -> save(context, server, sheet, enabled, wifiOnly, preset[0], custom,
-                    lead, minutes, itemId, picked[0], true));
+                    lead, minutes, monthlyGoal, monthlyMode[0], itemId, picked[0], seriesMode[0], true));
         });
         actions.addView(run, new LinearLayout.LayoutParams(0, Ui.dp(ui, 46), 1));
         TextView cancel = pill(ui, "取消", false);
@@ -343,7 +457,7 @@ public final class KeepAliveSettings {
         LinearLayout.LayoutParams saveLp = new LinearLayout.LayoutParams(0, Ui.dp(ui, 46), 1);
         saveLp.leftMargin = Ui.dp(ui, 8);
         save.setOnClickListener(v -> save(context, server, sheet, enabled, wifiOnly, preset[0], custom,
-                lead, minutes, itemId, picked[0], false));
+                lead, minutes, monthlyGoal, monthlyMode[0], itemId, picked[0], seriesMode[0], false));
         actions.addView(save, saveLp);
         box.addView(actions);
 
@@ -365,13 +479,13 @@ public final class KeepAliveSettings {
 
     private static void paintItem(TextView title, TextView meta, Item item) {
         if (item == null || clean(item.id).isEmpty()) {
-            title.setText("尚未选择影片");
+            title.setText(item != null && item.series ? "尚未选择剧集" : "尚未选择影片");
             title.setTextColor(Ui.TEXT_MUTE);
-            meta.setText("未选择时无法启用保号");
+            meta.setText("选择影片、单集或整部剧");
             return;
         }
         title.setTextColor(Ui.TEXT);
-        title.setText(clean(item.name).isEmpty() ? "已填写项目 ID" : item.name);
+        title.setText(clean(item.name).isEmpty() ? (item.series ? "已填写剧集 ID" : "已填写项目 ID") : item.name);
         meta.setText(clean(item.name).isEmpty() ? item.id : "ID " + item.id);
     }
 
@@ -388,49 +502,55 @@ public final class KeepAliveSettings {
 
     private static void save(Context context, Server server, Dialog sheet, Switch enabled, Switch wifiOnly,
                              int preset, EditText custom, EditText lead, EditText minutes,
-                             EditText itemId, Item picked, boolean run) {
+                             EditText monthlyGoal, boolean monthlyMode, EditText itemId,
+                             Item picked, boolean seriesMode, boolean run) {
         if (enabled.isChecked() && (!server.signedIn() || clean(server.userId).isEmpty())) {
             toast(context, "请先登录此服务器再启用保号");
             return;
         }
-        int days = preset == 0 ? 23 : preset == 1 ? 30 : positive(custom, 365);
+        KeepAliveJobs.Config config = KeepAliveJobs.config(context, server);
+        int days = monthlyMode ? config.days : preset == 0 ? 23 : preset == 1 ? 30 : positive(custom, 365);
         if (days == 0) return;
-        int leadDays = -1;
-        try {
-            leadDays = Integer.parseInt(clean(lead.getText()));
-        } catch (NumberFormatException ignored) {}
-        if (leadDays < 0 || leadDays >= days) {
-            lead.requestFocus();
-            lead.setError("请输入 0–" + (days - 1));
-            return;
+        int leadDays=config.leadDays;
+        if(!monthlyMode){
+            leadDays=-1;
+            try{leadDays=Integer.parseInt(clean(lead.getText()));}catch(NumberFormatException ignored){}
+            if(leadDays<0||leadDays>=days){
+                lead.requestFocus();lead.setError("请输入 0–"+(days-1));return;
+            }
         }
         int duration = positive(minutes, 120);
         if (duration == 0) return;
+        int goal=monthlyMode?positive(monthlyGoal,44640):config.monthlyGoalMinutes;
+        if(goal==0)return;
         String id = clean(itemId.getText());
         if (id.isEmpty()) id = clean(picked.id);
         if (enabled.isChecked() && id.isEmpty()) {
             itemId.setVisibility(View.VISIBLE);
             itemId.requestFocus();
-            itemId.setError("请选择影片或填写项目 ID");
+            itemId.setError(seriesMode ? "请选择整部剧或填写剧集 ID" : "请选择影片、单集或填写项目 ID");
             return;
         }
-
-        // Read again to preserve the most recent job status/timestamps, not those at dialog open.
-        KeepAliveJobs.Config config = KeepAliveJobs.config(context, server);
         config.enabled = enabled.isChecked();
         config.wifiOnly = wifiOnly.isChecked();
         config.days = days;
-        config.customCycle = preset == 2;
+        config.customCycle = monthlyMode ? config.customCycle : preset == 2;
         config.leadDays = leadDays;
         config.minutes = duration;
+        config.monthlyMode = monthlyMode;
+        config.monthlyGoalMinutes = goal;
         config.itemId = id;
         config.itemName = id.equals(picked.id) ? picked.name : "";
+        config.seriesMode = seriesMode;
         KeepAliveJobs.save(context, server, config, !run);
         sheet.dismiss();
         if (run) {
             boolean started = KeepAliveJobs.runNow(context, server);
+            KeepAliveJobs.Config now=KeepAliveJobs.config(context,server);
             toast(context, started ? "已开始后台播放，可在保号设置里中断"
-                    : "无法开始：请确认已登录并选好影片");
+                    : monthlyMode&&now.monthlyCreditedMs>=now.monthlyGoalMinutes*60_000L
+                        ? "本月累计目标已完成，下月继续"
+                        : "无法立即开始：请检查登录、片源和网络");
             return;
         }
         KeepAliveJobs.Config now = KeepAliveJobs.config(context, server);
@@ -584,10 +704,12 @@ public final class KeepAliveSettings {
     private static final class Item {
         final String id;
         final String name;
+        final boolean series;
 
-        Item(String id, String name) {
+        Item(String id, String name, boolean series) {
             this.id = id;
             this.name = name;
+            this.series = series;
         }
     }
 
@@ -605,7 +727,7 @@ public final class KeepAliveSettings {
         box.setBackground(Ui.round(Ui.CARD, Ui.dp(context, 24)));
         LinearLayout head = new LinearLayout(context);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = text(context, "选择影片", 19, Ui.TEXT, true);
+        TextView title = text(context, "选择影片或整部剧", 19, Ui.TEXT, true);
         head.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
         TextView close = pill(context, "返回", false);
         close.setOnClickListener(v -> sheet.dismiss());
@@ -613,7 +735,7 @@ public final class KeepAliveSettings {
         box.addView(head);
 
         EditText query = numberlessField(context);
-        query.setHint("搜索电影或单集标题");
+        query.setHint("搜索电影、单集或剧名");
         query.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
         LinearLayout.LayoutParams qp = full();
         qp.topMargin = Ui.dp(context, 12);
@@ -669,8 +791,8 @@ public final class KeepAliveSettings {
             adapter.notifyDataSetChanged();
             message.setText("正在搜索此服务器的媒体库…");
             new Thread(() -> {
-                JSONObject response = EmbyApi.items(snapshot, null, "Movie,Episode", SEARCH_LIMIT,
-                        0, "SortName", term, "ProductionYear,SeriesName,IndexNumber,ParentIndexNumber",
+                JSONObject response = EmbyApi.items(snapshot, null, "Movie,Episode,Series", SEARCH_LIMIT,
+                        0, "SortName", term, "Type,ProductionYear,SeriesName,IndexNumber,ParentIndexNumber",
                         true, "Ascending");
                 JSONObject data = response.optBoolean("ok") ? response.optJSONObject("json") : null;
                 JSONArray rows = data == null ? null : data.optJSONArray("Items");
@@ -684,7 +806,7 @@ public final class KeepAliveSettings {
                         return;
                     }
                     if (found.isEmpty()) {
-                        message.setText("没有找到电影或单集，换个关键词试试。");
+                        message.setText("没有找到结果，换个关键词试试。");
                         return;
                     }
                     matches.clear();
@@ -723,9 +845,13 @@ public final class KeepAliveSettings {
             if (row == null) continue;
             String id = clean(row.optString("Id"));
             String type = row.optString("Type");
-            if (id.isEmpty() || row.isNull("Id") || !("Movie".equals(type) || "Episode".equals(type))) continue;
+            if (id.isEmpty() || row.isNull("Id") || !("Movie".equals(type) || "Episode".equals(type)
+                    || "Series".equals(type))) continue;
             String name = row.isNull("Name") ? id : row.optString("Name", id);
-            if ("Episode".equals(type)) {
+            boolean seriesMode = "Series".equals(type);
+            if (seriesMode) {
+                name = "整部剧 · " + name;
+            } else if ("Episode".equals(type)) {
                 String series = row.isNull("SeriesName") ? "" : clean(row.optString("SeriesName"));
                 int season = row.optInt("ParentIndexNumber", -1);
                 int episode = row.optInt("IndexNumber", -1);
@@ -736,7 +862,7 @@ public final class KeepAliveSettings {
                 int year = row.optInt("ProductionYear", 0);
                 name = "电影 · " + name + (year > 0 ? "（" + year + "）" : "");
             }
-            items.add(new Item(id, name));
+            items.add(new Item(id, name, seriesMode));
         }
         return items;
     }

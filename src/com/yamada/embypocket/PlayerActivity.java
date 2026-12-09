@@ -95,7 +95,8 @@ public class PlayerActivity extends Activity implements PlaybackBackend.Listener
     private Server reportingAccount;
     private String playSessionId, liveStreamId, playMethod;
     private long lastKnownPositionMs;
-    private long viewSegmentMs, viewMarkPos=-1, viewReportedAt=-1;
+    private long viewSegmentMs, viewMonthlyCreditedMs, viewMarkPos=-1, viewReportedAt=-1;
+    private int viewMonthKey;
     private boolean positionObserved, explicitPaused, backgrounded, playbackFailed, terminalEnded;
     private boolean everPrepared;
     private int backendGeneration;
@@ -2128,6 +2129,9 @@ private static final float[] SPEEDS = {0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f, 
     }
 
     private void switchCore(String which, boolean remember) {
+        if(url!=null&&url.startsWith("bp-offline://")&&!CORE_EXO.equals(which)){
+            toast("此离线下载使用内置离线播放器");return;
+        }
         if (which.equals(core)) return;
         long pos = reportPosition();
         boolean wasPlaying = backend != null && backend.isPlaying() && !explicitPaused;
@@ -2228,14 +2232,23 @@ private static final float[] SPEEDS = {0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f, 
 
     /** Continuous, unmuted-or-muted does not matter; only real advancing playback while foreground. */
     private void trackViewing(long pos){
+        int month=KeepAliveJobs.currentMonthKey(System.currentTimeMillis());
+        if(viewMonthKey!=month){
+            viewMonthKey=month;viewSegmentMs=0;viewMonthlyCreditedMs=0;
+            viewMarkPos=pos>0?pos:-1;
+        }
         if(backgrounded||actualPaused()||pos<=0){viewMarkPos=-1;return;}
         if(viewMarkPos<0){viewMarkPos=pos;return;}
         long delta=pos-viewMarkPos;viewMarkPos=pos;
-        if(delta<=0||delta>10_000L){viewSegmentMs=0;return;}
+        if(delta<=0||delta>10_000L){viewSegmentMs=0;viewMonthlyCreditedMs=0;return;}
         viewSegmentMs+=delta;
         long now=android.os.SystemClock.elapsedRealtime();
-        if(viewSegmentMs>=600_000L&&now-viewReportedAt>=60_000L&&reportingAccount!=null){
-            viewReportedAt=now;KeepAliveJobs.foregroundViewing(reportingAccount,viewSegmentMs);
+        if(now-viewReportedAt>=60_000L&&reportingAccount!=null){
+            viewReportedAt=now;
+            if(viewSegmentMs>=600_000L)KeepAliveJobs.foregroundViewing(reportingAccount,viewSegmentMs);
+            long monthlyDelta=Math.max(0,viewSegmentMs-viewMonthlyCreditedMs);
+            if(monthlyDelta>0&&KeepAliveJobs.foregroundMonthlyViewing(reportingAccount,monthlyDelta))
+                viewMonthlyCreditedMs=viewSegmentMs;
         }
     }
     private void tick() {
@@ -2959,7 +2972,7 @@ private static final float[] SPEEDS = {0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f, 
         if(drawer!=null) drawer.closeImmediately();
         super.onPause();
         if (Build.VERSION.SDK_INT >= 26 && isInPictureInPictureMode() && !isFinishing()) return;
-        backgrounded = true;viewSegmentMs=0;viewMarkPos=-1;
+        backgrounded = true;viewSegmentMs=0;viewMonthlyCreditedMs=0;viewMonthKey=0;viewMarkPos=-1;
         if(danmaku!=null)danmaku.foreground(false);
         explicitPaused = true;
         if (backend != null) {

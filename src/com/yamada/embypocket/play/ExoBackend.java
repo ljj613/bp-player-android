@@ -163,7 +163,18 @@ public class ExoBackend extends PlaybackBackend implements Player.Listener {
         // Optional on-disk cache: keeps re-watched titles off the network entirely.
         long diskBytes = ExoPrefs.diskBytes(ctx);
         DataSource.Factory source = ds;
-        if (diskBytes > 0) {
+        MediaItem offlineItem=null;
+        if("bp-offline".equals(Uri.parse(url).getScheme())){
+            try{
+                com.yamada.embypocket.PlaybackDownloads downloads=com.yamada.embypocket.PlaybackDownloads.get(ctx);
+                String id=Uri.parse(url).getHost();
+                downloads.acquireOfflinePlayback();offlineDownloads=downloads;
+                source=downloads.offlineSource(id);offlineItem=downloads.mediaItem(id);
+            }catch(java.io.IOException failure){
+                if(offlineDownloads!=null){offlineDownloads.releaseOfflinePlayback();offlineDownloads=null;}
+                listener.onError(failure.getMessage()==null?"本地下载内容不完整或已被移除":failure.getMessage());return;
+            }
+        }else if (diskBytes > 0) {
             SimpleCache cache = ExoPrefs.cache(ctx, diskBytes);
             if (cache != null) {
                 // Bounded read-ahead: without a flag CacheDataSource reads the WHOLE file
@@ -201,7 +212,7 @@ public class ExoBackend extends PlaybackBackend implements Player.Listener {
                 .build();
         // media3's own prefetcher: a source handed to it is read into the shared cache in the
         // background, so the switch is a cache hit instead of a cold start.
-        if (com.yamada.embypocket.PreloadNext.enabled(ctx, "exo")) {
+        if (offlineItem==null&&com.yamada.embypocket.PreloadNext.enabled(ctx, "exo")) {
             try {
                 player.setPreloadConfiguration(new ExoPlayer.PreloadConfiguration(
                         com.yamada.embypocket.PreloadNext.preloadDurationUs(ctx, "exo")));
@@ -213,9 +224,9 @@ public class ExoBackend extends PlaybackBackend implements Player.Listener {
         player.setHandleAudioBecomingNoisy(true);
         player.addListener(this);
 
-        MediaItem.Builder mb = new MediaItem.Builder().setUri(Uri.parse(url));
+        MediaItem.Builder mb = offlineItem==null?new MediaItem.Builder().setUri(Uri.parse(url)):offlineItem.buildUpon();
         // Same custom key the preload path uses, so a preloaded episode is found on open.
-        mb.setCustomCacheKey(com.yamada.embypocket.PreloadNext.cacheKey(url));
+        if(offlineItem==null)mb.setCustomCacheKey(com.yamada.embypocket.PreloadNext.cacheKey(url));
         mb.setMediaMetadata(new androidx.media3.common.MediaMetadata.Builder()
                 .setTitle(title == null ? "" : title).build());
 
@@ -439,6 +450,7 @@ public class ExoBackend extends PlaybackBackend implements Player.Listener {
         } catch (Throwable ignored) { return false; }
     }
 
+    private com.yamada.embypocket.PlaybackDownloads offlineDownloads;
     private void stopPlayer() {
         buffering = false;
         byteRate.close();
@@ -446,6 +458,7 @@ public class ExoBackend extends PlaybackBackend implements Player.Listener {
             try { player.removeListener(this); player.release(); } catch (Throwable ignored) {}
             player = null;
         }
+        if(offlineDownloads!=null){offlineDownloads.releaseOfflinePlayback();offlineDownloads=null;}
     }
 
     @Override

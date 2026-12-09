@@ -19,6 +19,7 @@ final class EntryPills {
         row=new LinearLayout(c);row.setClipChildren(false);row.setClipToPadding(false);
         surface=WatchViews.panel(c);surface.setSurfaceRadius(100);surface.setClipChildren(false);surface.setClearDensity(.27f);
         segments=new NavBubbleStrip(c);segments.setOrientation(LinearLayout.HORIZONTAL);
+        ((NavBubbleStrip)segments).setFitSelectionToEnds(true);
         segments.setPadding(Ui.dp(c,4),Ui.dp(c,4),Ui.dp(c,4),Ui.dp(c,4));
         surface.addView(segments,new FrameLayout.LayoutParams(-1,-1));
         row.addView(surface,new LinearLayout.LayoutParams(-1,Ui.dp(c,52)));

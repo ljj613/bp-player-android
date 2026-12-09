@@ -30,6 +30,10 @@ final class KeepAlivePlayback {
         void finished(boolean success,String status);
         /** Live real-played milliseconds, so the UI can show progress instead of a static line. */
         default void progress(long playedMs,long requiredMs){}
+        /** Current position within this item, used to resume a series across keep-alive runs. */
+        default void episodeProgress(long positionMs){}
+        /** The player reached this item's natural end. */
+        default void itemEnded(){}
         /** Human-readable reason when playback is not advancing. */
         default void status(String detail){}
     }
@@ -41,7 +45,18 @@ final class KeepAlivePlayback {
     }
     /** @param resumeMs already-credited playback, so a job restart does not begin at zero. */
     static Runnable start(Context context,Server server,String item,long duration,long resumeMs,Callback callback){
-        Run r=new Run(context.getApplicationContext(),server,item,duration,resumeMs,callback);
+        long resume=Math.max(0,Math.min(resumeMs,duration));
+        return start(context,server,item,duration,resume,resume,false,callback);
+    }
+    /**
+     * Starts one item in a series. Playback time is credited to the whole keep-alive run while
+     * resumePositionMs remains local to this episode. Natural episode ends are successful segments
+     * so the caller can advance to the next episode.
+     */
+    static Runnable start(Context context,Server server,String item,long duration,long resumePositionMs,
+                          long alreadyPlayedMs,boolean naturalEndCompletes,Callback callback){
+        Run r=new Run(context.getApplicationContext(),server,item,duration,resumePositionMs,
+                alreadyPlayedMs,naturalEndCompletes,callback);
         r.load();
         return ()->r.finish(false,"后台任务已停止");
     }
@@ -68,17 +83,22 @@ final class KeepAlivePlayback {
     private static final class Run implements Player.Listener,Runnable {
         final Handler ui=new Handler(Looper.getMainLooper());
         final Context context;final Server server;final String item;final long duration;final Callback callback;
+        final boolean naturalEndCompletes;
         final long startedAt=SystemClock.elapsedRealtime();
         Playback.Target target;ExoPlayer player;ImageReader sink;
         long lastProgress=startedAt,position,lastSample,played,lastSent;
+        final long resumeAt,resumePlayed;
         boolean ended,started,frame,wasMoving,playEnded;
-        int attempt;String lastError="";long resumeAt;
+        int attempt;String lastError="";
         volatile boolean reportsOk=true;
 
-        Run(Context context,Server server,String item,long duration,long resumeMs,Callback callback){
+        Run(Context context,Server server,String item,long duration,long resumePositionMs,
+            long alreadyPlayedMs,boolean naturalEndCompletes,Callback callback){
             this.context=context;this.server=server;this.item=item;this.duration=duration;this.callback=callback;
-            this.resumeAt=Math.max(0,Math.min(resumeMs,duration));
-            this.played=this.resumeAt;
+            this.naturalEndCompletes=naturalEndCompletes;
+            this.resumeAt=Math.max(0,resumePositionMs);
+            this.resumePlayed=Math.max(0,Math.min(alreadyPlayedMs,duration));
+            this.played=this.resumePlayed;
             this.position=this.resumeAt;
         }
         void load(){
@@ -93,7 +113,7 @@ final class KeepAlivePlayback {
         void prepare(Playback.Target t){
             if(ended)return;
             if(t==null||t.url==null||t.url.isEmpty()){finish(false,"影片地址解析失败");return;}
-            if(attempt==0&&t.runtimeTicks>0&&t.runtimeTicks/10_000L<duration){
+            if(!naturalEndCompletes&&attempt==0&&t.runtimeTicks>0&&t.runtimeTicks/10_000L<duration){
                 finish(false,"影片总时长小于设定的播放时长");return;
             }
             target=t;
@@ -166,7 +186,7 @@ final class KeepAlivePlayback {
             ui.removeCallbacks(this);
             if(attempt>=1){finish(false,why+"（已尝试视频与音频解码）");return;}
             attempt=1;frame=false;started=false;wasMoving=false;playEnded=false;
-            position=resumeAt;lastSample=0;played=resumeAt;lastSent=0;lastProgress=SystemClock.elapsedRealtime();
+            position=resumeAt;lastSample=0;played=resumePlayed;lastSent=0;lastProgress=SystemClock.elapsedRealtime();
             ui.post(()->prepare(target));
         }
         @Override public void onRenderedFirstFrame(){frame=true;}
@@ -187,20 +207,24 @@ final class KeepAlivePlayback {
                 // frame (or an audio-only fallback) still advances the clock.
                 boolean advanced=lastSample>0&&next>position;
                 boolean moving=player.isPlaying()&&(advanced||frame||attempt>0);
+                boolean countedProgress=false;
                 if((moving||playEnded)&&lastSample>0&&advanced){
                     long delta=next-position,elapsed=now-lastSample;
-                    if(elapsed>0&&delta<=elapsed+1500){played+=Math.min(delta,elapsed);lastProgress=now;}
+                    if(elapsed>0&&delta<=elapsed+1500){played+=Math.min(delta,elapsed);lastProgress=now;countedProgress=true;}
                 }
                 position=next;lastSample=now;wasMoving=moving;
+                if(moving||playEnded)try{callback.episodeProgress(position);}catch(RuntimeException ignored){}
                 if(moving||playEnded)try{callback.progress(played,duration);}catch(RuntimeException ignored){}
+                if(playEnded&&naturalEndCompletes)try{callback.itemEnded();}catch(RuntimeException ignored){}
                 if(!moving&&!playEnded)stalled(player.getPlaybackState(),next,player.getBufferedPosition());
                 if(!moving&&!playEnded)try{callback.status(stallDetail);}catch(RuntimeException ignored){}
-                if(moving&&!started){
+                boolean playbackObserved=moving||(playEnded&&countedProgress);
+                if(playbackObserved&&!started){
                     started=true;lastProgress=now;lastSent=now;
                     send("",position,false,false);
                 }
-                if(played>=duration){finish(true,"");return;}
-                if(playEnded){finish(false,"影片结束，实际播放时长不足");return;}
+                if(started&&played>=duration){finish(true,"");return;}
+                if(playEnded){finish(naturalEndCompletes,"影片结束，实际播放时长不足");return;}
                 if(started&&moving&&now-lastSent>=15_000){lastSent=now;send("/Progress",position,false,false);}
             }
             if(now-lastProgress>90_000||now-startedAt>duration+240_000){

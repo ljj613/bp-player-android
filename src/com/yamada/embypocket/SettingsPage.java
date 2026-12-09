@@ -3,6 +3,7 @@ package com.yamada.embypocket;
 import android.app.Activity;
 import android.view.inputmethod.InputMethodManager;
 import android.content.Context;
+import android.content.Intent;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.TextWatcher;
@@ -96,6 +97,7 @@ public final class SettingsPage extends FrameLayout {
             addRow(content,"fontfile","自定义字体 · "+fontNow,0xff7fd1a8,this::pickFont);
 
             addRootRow(content,"播放",null);
+            addRow(content,"downloads","下载管理",0xff4eaa73,()->activity.startActivity(new Intent(activity,DownloadsActivity.class)));
             addBackupRow(content);
             addTraktRow(content);
         }else if(group==0){
@@ -1651,7 +1653,7 @@ public final class SettingsPage extends FrameLayout {
         if(released)return;released=true;for(Glass.Panel p:panels)p.setBackdrop(null);backdrop=null;removeAllViews();panels.clear();
     }
     /** Tiny vector chevron follows the active text palette, including light themes. */
-    private static final class Arrow extends View {
+    static final class Arrow extends View {
         private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);private final boolean back;
         Arrow(Activity activity,boolean back){super(activity);this.back=back;if(!back)setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);}
         @Override protected void onDraw(Canvas c){

@@ -6,8 +6,18 @@ import org.json.JSONObject;
 final class KeepAliveProbe {
     private KeepAliveProbe(){}
     static String inspect(Server server,String itemId){
+        return inspect(server,itemId,false);
+    }
+    static String inspect(Server server,String itemId,boolean seriesMode){
         StringBuilder out=new StringBuilder();
         try{
+            if(seriesMode){
+                java.util.List<org.json.JSONObject> episodes=KeepAliveJobs.seriesEpisodes(server,itemId);
+                if(episodes==null)return "无法读取整部剧的剧集列表";
+                if(episodes.isEmpty())return "这部剧没有可播放的正片";
+                itemId=episodes.get(0).optString("Id","");
+                out.append("将从第一集开始 · ");
+            }
             JSONObject pi=EmbyApi.playbackInfo(server,itemId,"",0);
             JSONObject json=pi==null?null:pi.optJSONObject("json");
             out.append("PlaybackInfo HTTP ").append(pi==null?-1:pi.optInt("status",-1));
